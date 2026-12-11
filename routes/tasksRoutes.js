@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { protect } = require('../middleware/authMiddleware');
 const {
   getAllTasks,
   getTaskById,
@@ -8,6 +9,9 @@ const {
   patchTask,
   deleteTask
 } = require('../controllers/tasksController');
+
+// ყველა Task endpoint დაცულია JWT Authentication Middleware-ით
+router.use(protect);
 
 // GET /api/tasks - ყველა დავალება | POST /api/tasks - ახალი დავალება
 router.route('/')

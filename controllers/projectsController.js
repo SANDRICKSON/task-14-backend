@@ -17,11 +17,20 @@ const validateUserReference = async (userId) => {
 };
 
 /**
- * 1. GET /api/projects - ყველა პროექტის მიღება
+ * დამხმარე ფუნქცია: ამოწმებს, ეკუთვნის თუ არა პროექტი ავტორიზებულ მომხმარებელს
+ */
+const isProjectOwner = (project, userId) => {
+  if (!project || !project.user) return false;
+  const ownerId = project.user._id ? project.user._id.toString() : project.user.toString();
+  return ownerId === userId.toString();
+};
+
+/**
+ * 1. GET /api/projects - ავტორიზებული მომხმარებლის პროექტების მიღება
  */
 const getAllProjects = async (req, res, next) => {
   try {
-    const projects = await Project.find()
+    const projects = await Project.find({ user: req.user._id })
       .populate('user', 'name email')
       .sort({ createdAt: -1 });
     res.status(200).json(projects);
@@ -53,6 +62,13 @@ const getProjectById = async (req, res, next) => {
       });
     }
 
+    if (!isProjectOwner(project, req.user._id)) {
+      return res.status(403).json({
+        status: 403,
+        message: 'წვდომა აკრძალულია. ეს პროექტი სხვა მომხმარებელს ეკუთვნის.'
+      });
+    }
+
     res.status(200).json(project);
   } catch (error) {
     next(error);
@@ -64,7 +80,7 @@ const getProjectById = async (req, res, next) => {
  */
 const createProject = async (req, res, next) => {
   try {
-    const { title, description, status, user } = req.body || {};
+    const { title, description, status } = req.body || {};
 
     if (!title || !description) {
       return res.status(400).json({
@@ -73,17 +89,10 @@ const createProject = async (req, res, next) => {
       });
     }
 
-    if (user !== undefined && user !== null && user !== '') {
-      const userError = await validateUserReference(user);
-      if (userError) {
-        return res.status(userError.status).json(userError);
-      }
-    }
-
     const projectData = {
       title,
       description,
-      user: user || null
+      user: req.user._id
     };
 
     if (status !== undefined) {
@@ -113,7 +122,22 @@ const updateProject = async (req, res, next) => {
       });
     }
 
-    const { title, description, status, user } = req.body || {};
+    const existingProject = await Project.findById(id);
+    if (!existingProject) {
+      return res.status(404).json({
+        status: 404,
+        message: `პროექტი ID-ით ${id} ვერ მოიძებნა.`
+      });
+    }
+
+    if (!isProjectOwner(existingProject, req.user._id)) {
+      return res.status(403).json({
+        status: 403,
+        message: 'წვდომა აკრძალულია. თქვენ არ გაქვთ ამ პროექტის შეცვლის უფლება.'
+      });
+    }
+
+    const { title, description, status } = req.body || {};
 
     if (!title || !description) {
       return res.status(400).json({
@@ -122,30 +146,16 @@ const updateProject = async (req, res, next) => {
       });
     }
 
-    if (user !== undefined && user !== null && user !== '') {
-      const userError = await validateUserReference(user);
-      if (userError) {
-        return res.status(userError.status).json(userError);
-      }
-    }
-
     const updatedProject = await Project.findByIdAndUpdate(
       id,
       {
         title,
         description,
         status: status !== undefined ? status : 'pending',
-        user: user || null
+        user: existingProject.user
       },
       { new: true, runValidators: true }
     ).populate('user', 'name email');
-
-    if (!updatedProject) {
-      return res.status(404).json({
-        status: 404,
-        message: `პროექტი ID-ით ${id} ვერ მოიძებნა.`
-      });
-    }
 
     res.status(200).json(updatedProject);
   } catch (error) {
@@ -167,29 +177,32 @@ const patchProject = async (req, res, next) => {
       });
     }
 
-    const { title, description, status, user } = req.body || {};
+    const existingProject = await Project.findById(id);
+    if (!existingProject) {
+      return res.status(404).json({
+        status: 404,
+        message: `პროექტი ID-ით ${id} ვერ მოიძებნა.`
+      });
+    }
+
+    if (!isProjectOwner(existingProject, req.user._id)) {
+      return res.status(403).json({
+        status: 403,
+        message: 'წვდომა აკრძალულია. თქვენ არ გაქვთ ამ პროექტის შეცვლის უფლება.'
+      });
+    }
+
+    const { title, description, status } = req.body || {};
     const updates = {};
 
     if (title !== undefined) updates.title = title;
     if (description !== undefined) updates.description = description;
     if (status !== undefined) updates.status = status;
 
-    if (user !== undefined) {
-      if (user === null || user === '') {
-        updates.user = null;
-      } else {
-        const userError = await validateUserReference(user);
-        if (userError) {
-          return res.status(userError.status).json(userError);
-        }
-        updates.user = user;
-      }
-    }
-
     if (Object.keys(updates).length === 0) {
       return res.status(400).json({
         status: 400,
-        message: 'განახლებისთვის გთხოვთ მიუთითოთ მინიმუმ ერთი ველი (title, description, status, user).'
+        message: 'განახლებისთვის გთხოვთ მიუთითოთ მინიმუმ ერთი ველი (title, description, status).'
       });
     }
 
@@ -198,13 +211,6 @@ const patchProject = async (req, res, next) => {
       updates,
       { new: true, runValidators: true }
     ).populate('user', 'name email');
-
-    if (!updatedProject) {
-      return res.status(404).json({
-        status: 404,
-        message: `პროექტი ID-ით ${id} ვერ მოიძებნა.`
-      });
-    }
 
     res.status(200).json(updatedProject);
   } catch (error) {
@@ -226,14 +232,23 @@ const deleteProject = async (req, res, next) => {
       });
     }
 
-    const deletedProject = await Project.findByIdAndDelete(id);
+    const existingProject = await Project.findById(id);
 
-    if (!deletedProject) {
+    if (!existingProject) {
       return res.status(404).json({
         status: 404,
         message: `პროექტი ID-ით ${id} ვერ მოიძებნა.`
       });
     }
+
+    if (!isProjectOwner(existingProject, req.user._id)) {
+      return res.status(403).json({
+        status: 403,
+        message: 'წვდომა აკრძალულია. თქვენ არ გაქვთ ამ პროექტის წაშლის უფლება.'
+      });
+    }
+
+    const deletedProject = await Project.findByIdAndDelete(id);
 
     res.status(200).json({
       message: `პროექტი ID-ით ${id} წარმატებით წაიშალა.`,

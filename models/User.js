@@ -19,7 +19,8 @@ const userSchema = new mongoose.Schema(
     password: {
       type: String,
       required: [true, 'პაროლი (password) სავალდებულოა.'],
-      minlength: [6, 'პაროლი უნდა შედგებოდეს მინიმუმ 6 სიმბოლოსგან.']
+      minlength: [8, 'პაროლი უნდა შედგებოდეს მინიმუმ 8 სიმბოლოსგან.'],
+      select: false
     },
     createdAt: {
       type: Date,
@@ -27,7 +28,13 @@ const userSchema = new mongoose.Schema(
     }
   },
   {
-    versionKey: false
+    versionKey: false,
+    toJSON: {
+      transform(_doc, ret) {
+        delete ret.password;
+        return ret;
+      }
+    }
   }
 );
 

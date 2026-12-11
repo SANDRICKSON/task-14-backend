@@ -3,9 +3,9 @@ const Task = require('../models/Task');
 const Project = require('../models/Project');
 
 /**
- * დამხმარე ფუნქცია პროექტის ID-ის შესამოწმებლად
+ * დამხმარე ფუნქცია პროექტის ID-ის და მფლობელობის შესამოწმებლად
  */
-const validateProjectReference = async (projectId) => {
+const validateProjectReference = async (projectId, userId) => {
   if (!mongoose.Types.ObjectId.isValid(projectId)) {
     return { status: 400, message: 'პროექტის (project) ID-ის ფორმატი არასწორია.' };
   }
@@ -13,24 +13,28 @@ const validateProjectReference = async (projectId) => {
   if (!existingProject) {
     return { status: 404, message: `პროექტი ID-ით ${projectId} ვერ მოიძებნა.` };
   }
+  if (!existingProject.user || existingProject.user.toString() !== userId.toString()) {
+    return { status: 403, message: 'წვდომა აკრძალულია. ეს პროექტი სხვა მომხმარებელს ეკუთვნის.' };
+  }
   return null;
 };
 
 /**
- * 1. GET /api/tasks - ყველა დავალების მიღება (შესაძლებელია ?project=ID ფილტრიც)
+ * 1. GET /api/tasks - ავტორიზებული მომხმარებლის დავალებების მიღება (?project=ID ფილტრით)
  */
 const getAllTasks = async (req, res, next) => {
   try {
     const filter = {};
 
     if (req.query.project) {
-      if (!mongoose.Types.ObjectId.isValid(req.query.project)) {
-        return res.status(400).json({
-          status: 400,
-          message: 'არასწორი პროექტის ID ფორმატი ფილტრში.'
-        });
+      const projectError = await validateProjectReference(req.query.project, req.user._id);
+      if (projectError) {
+        return res.status(projectError.status).json(projectError);
       }
       filter.project = req.query.project;
+    } else {
+      const userProjects = await Project.find({ user: req.user._id }).select('_id');
+      filter.project = { $in: userProjects.map((p) => p._id) };
     }
 
     const tasks = await Task.find(filter)
@@ -57,12 +61,19 @@ const getTaskById = async (req, res, next) => {
       });
     }
 
-    const task = await Task.findById(id).populate('project', 'title status');
+    const task = await Task.findById(id).populate('project', 'title status user');
 
     if (!task) {
       return res.status(404).json({
         status: 404,
         message: `დავალება ID-ით ${id} ვერ მოიძებნა.`
+      });
+    }
+
+    if (!task.project || !task.project.user || task.project.user.toString() !== req.user._id.toString()) {
+      return res.status(403).json({
+        status: 403,
+        message: 'წვდომა აკრძალულია. ეს დავალება სხვა მომხმარებელს ეკუთვნის.'
       });
     }
 
@@ -86,7 +97,7 @@ const createTask = async (req, res, next) => {
       });
     }
 
-    const projectError = await validateProjectReference(project);
+    const projectError = await validateProjectReference(project, req.user._id);
     if (projectError) {
       return res.status(projectError.status).json(projectError);
     }
@@ -120,6 +131,21 @@ const updateTask = async (req, res, next) => {
       });
     }
 
+    const existingTask = await Task.findById(id).populate('project', 'user');
+    if (!existingTask) {
+      return res.status(404).json({
+        status: 404,
+        message: `დავალება ID-ით ${id} ვერ მოიძებნა.`
+      });
+    }
+
+    if (!existingTask.project || !existingTask.project.user || existingTask.project.user.toString() !== req.user._id.toString()) {
+      return res.status(403).json({
+        status: 403,
+        message: 'წვდომა აკრძალულია. თქვენ არ გაქვთ ამ დავალების შეცვლის უფლება.'
+      });
+    }
+
     const { title, description, completed, project } = req.body || {};
 
     if (!title || !project) {
@@ -129,7 +155,7 @@ const updateTask = async (req, res, next) => {
       });
     }
 
-    const projectError = await validateProjectReference(project);
+    const projectError = await validateProjectReference(project, req.user._id);
     if (projectError) {
       return res.status(projectError.status).json(projectError);
     }
@@ -144,13 +170,6 @@ const updateTask = async (req, res, next) => {
       },
       { new: true, runValidators: true }
     ).populate('project', 'title status');
-
-    if (!updatedTask) {
-      return res.status(404).json({
-        status: 404,
-        message: `დავალება ID-ით ${id} ვერ მოიძებნა.`
-      });
-    }
 
     res.status(200).json(updatedTask);
   } catch (error) {
@@ -172,6 +191,21 @@ const patchTask = async (req, res, next) => {
       });
     }
 
+    const existingTask = await Task.findById(id).populate('project', 'user');
+    if (!existingTask) {
+      return res.status(404).json({
+        status: 404,
+        message: `დავალება ID-ით ${id} ვერ მოიძებნა.`
+      });
+    }
+
+    if (!existingTask.project || !existingTask.project.user || existingTask.project.user.toString() !== req.user._id.toString()) {
+      return res.status(403).json({
+        status: 403,
+        message: 'წვდომა აკრძალულია. თქვენ არ გაქვთ ამ დავალების შეცვლის უფლება.'
+      });
+    }
+
     const { title, description, completed, project } = req.body || {};
     const updates = {};
 
@@ -180,7 +214,7 @@ const patchTask = async (req, res, next) => {
     if (completed !== undefined) updates.completed = completed;
 
     if (project !== undefined) {
-      const projectError = await validateProjectReference(project);
+      const projectError = await validateProjectReference(project, req.user._id);
       if (projectError) {
         return res.status(projectError.status).json(projectError);
       }
@@ -199,13 +233,6 @@ const patchTask = async (req, res, next) => {
       updates,
       { new: true, runValidators: true }
     ).populate('project', 'title status');
-
-    if (!updatedTask) {
-      return res.status(404).json({
-        status: 404,
-        message: `დავალება ID-ით ${id} ვერ მოიძებნა.`
-      });
-    }
 
     res.status(200).json(updatedTask);
   } catch (error) {
@@ -227,14 +254,23 @@ const deleteTask = async (req, res, next) => {
       });
     }
 
-    const deletedTask = await Task.findByIdAndDelete(id);
+    const existingTask = await Task.findById(id).populate('project', 'user');
 
-    if (!deletedTask) {
+    if (!existingTask) {
       return res.status(404).json({
         status: 404,
         message: `დავალება ID-ით ${id} ვერ მოიძებნა.`
       });
     }
+
+    if (!existingTask.project || !existingTask.project.user || existingTask.project.user.toString() !== req.user._id.toString()) {
+      return res.status(403).json({
+        status: 403,
+        message: 'წვდომა აკრძალულია. თქვენ არ გაქვთ ამ დავალების წაშლის უფლება.'
+      });
+    }
+
+    const deletedTask = await Task.findByIdAndDelete(id);
 
     res.status(200).json({
       message: `დავალება ID-ით ${id} წარმატებით წაიშალა.`,

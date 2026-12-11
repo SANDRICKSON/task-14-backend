@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { protect } = require('../middleware/authMiddleware');
 const {
   getAllUsers,
   getUserById,
@@ -8,6 +9,9 @@ const {
   patchUser,
   deleteUser
 } = require('../controllers/userController');
+
+// ყველა User endpoint დაცულია JWT Authentication Middleware-ით
+router.use(protect);
 
 // GET /api/users - ყველა მომხმარებელი | POST /api/users - ახალი მომხმარებელი
 router.route('/')

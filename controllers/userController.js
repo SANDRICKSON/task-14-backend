@@ -1,5 +1,8 @@
 const mongoose = require('mongoose');
+const bcrypt = require('bcrypt');
 const User = require('../models/User');
+
+const SALT_ROUNDS = 10;
 
 /**
  * 1. GET /api/users (ან /api/user) - ყველა მომხმარებლის მიღება
@@ -56,6 +59,13 @@ const createUser = async (req, res, next) => {
       });
     }
 
+    if (String(password).length < 8) {
+      return res.status(400).json({
+        status: 400,
+        message: 'პაროლი უნდა შედგებოდეს მინიმუმ 8 სიმბოლოსგან.'
+      });
+    }
+
     const existingUser = await User.findOne({ email: String(email).trim().toLowerCase() });
     if (existingUser) {
       return res.status(409).json({
@@ -64,7 +74,8 @@ const createUser = async (req, res, next) => {
       });
     }
 
-    const newUser = await User.create({ name, email, password });
+    const hashedPassword = await bcrypt.hash(String(password), SALT_ROUNDS);
+    const newUser = await User.create({ name, email, password: hashedPassword });
     res.status(201).json(newUser);
   } catch (error) {
     next(error);
@@ -85,6 +96,13 @@ const updateUser = async (req, res, next) => {
       });
     }
 
+    if (req.user._id.toString() !== id) {
+      return res.status(403).json({
+        status: 403,
+        message: 'წვდომა აკრძალულია. შეგიძლიათ განაახლოთ მხოლოდ საკუთარი პროფილი.'
+      });
+    }
+
     const { name, email, password } = req.body || {};
 
     if (!name || !email || !password) {
@@ -94,11 +112,20 @@ const updateUser = async (req, res, next) => {
       });
     }
 
+    if (String(password).length < 8) {
+      return res.status(400).json({
+        status: 400,
+        message: 'პაროლი უნდა შედგებოდეს მინიმუმ 8 სიმბოლოსგან.'
+      });
+    }
+
+    const hashedPassword = await bcrypt.hash(String(password), SALT_ROUNDS);
+
     const updatedUser = await User.findByIdAndUpdate(
       id,
-      { name, email, password },
+      { name, email, password: hashedPassword },
       { new: true, runValidators: true }
-    );
+    ).select('-password');
 
     if (!updatedUser) {
       return res.status(404).json({
@@ -127,12 +154,27 @@ const patchUser = async (req, res, next) => {
       });
     }
 
+    if (req.user._id.toString() !== id) {
+      return res.status(403).json({
+        status: 403,
+        message: 'წვდომა აკრძალულია. შეგიძლიათ განაახლოთ მხოლოდ საკუთარი პროფილი.'
+      });
+    }
+
     const { name, email, password } = req.body || {};
     const updates = {};
 
     if (name !== undefined) updates.name = name;
     if (email !== undefined) updates.email = email;
-    if (password !== undefined) updates.password = password;
+    if (password !== undefined) {
+      if (String(password).length < 8) {
+        return res.status(400).json({
+          status: 400,
+          message: 'პაროლი უნდა შედგებოდეს მინიმუმ 8 სიმბოლოსგან.'
+        });
+      }
+      updates.password = await bcrypt.hash(String(password), SALT_ROUNDS);
+    }
 
     if (Object.keys(updates).length === 0) {
       return res.status(400).json({
@@ -145,7 +187,7 @@ const patchUser = async (req, res, next) => {
       id,
       updates,
       { new: true, runValidators: true }
-    );
+    ).select('-password');
 
     if (!updatedUser) {
       return res.status(404).json({
@@ -174,7 +216,14 @@ const deleteUser = async (req, res, next) => {
       });
     }
 
-    const deletedUser = await User.findByIdAndDelete(id);
+    if (req.user._id.toString() !== id) {
+      return res.status(403).json({
+        status: 403,
+        message: 'წვდომა აკრძალულია. შეგიძლიათ წაშალოთ მხოლოდ საკუთარი პროფილი.'
+      });
+    }
+
+    const deletedUser = await User.findByIdAndDelete(id).select('-password');
 
     if (!deletedUser) {
       return res.status(404).json({

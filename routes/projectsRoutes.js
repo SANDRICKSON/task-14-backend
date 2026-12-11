@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { protect } = require('../middleware/authMiddleware');
 const {
   getAllProjects,
   getProjectById,
@@ -8,6 +9,9 @@ const {
   patchProject,
   deleteProject
 } = require('../controllers/projectsController');
+
+// ყველა Project endpoint დაცულია JWT Authentication Middleware-ით
+router.use(protect);
 
 // 1. GET /api/projects - ყველა პროექტი | 2. POST /api/projects - ახალი პროექტი
 router.route('/')

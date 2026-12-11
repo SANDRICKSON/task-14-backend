@@ -2,6 +2,7 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const connectDB = require('./config/db');
+const authRoutes = require('./routes/authRoutes');
 const userRoutes = require('./routes/userRoutes');
 const projectsRoutes = require('./routes/projectsRoutes');
 const tasksRoutes = require('./routes/tasksRoutes');
@@ -14,6 +15,8 @@ const PORT = process.env.PORT || 3000;
 const defaultOrigins = [
   'http://localhost:5173',
   'http://127.0.0.1:5173',
+  'http://localhost:5174',
+  'http://127.0.0.1:5174',
   'http://localhost:4173',
   'http://127.0.0.1:4173',
   'http://localhost:3000'
@@ -52,6 +55,11 @@ app.get('/', (req, res) => {
   res.status(200).json({
     message: 'Welcome to Sandro Katamadze MongoDB & Mongoose CRUD REST API',
     resources: {
+      auth: {
+        register: '/api/auth/register',
+        login: '/api/auth/login',
+        me: '/api/auth/me'
+      },
       users: {
         base: '/api/users',
         alias: '/api/user',
@@ -73,6 +81,7 @@ app.get('/', (req, res) => {
 });
 
 // Routes-ის ინტეგრაცია
+app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/user', userRoutes); // შენარჩუნებულია წინა დავალების მხოლობითი ფორმაც
 app.use('/api/projects', projectsRoutes);
